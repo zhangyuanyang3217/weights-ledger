@@ -1,0 +1,36 @@
+name: Bug report
+description: A wrong number, a misread layout, or a crash
+labels: [bug]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did weights-ledger report, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: layout
+    attributes:
+      label: Directory layout
+      description: >-
+        The shape of the model directory involved (folder names, symlink vs
+        copy). Please do not attach actual model weights.
+    validations:
+      required: false
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, Node.js version, weights-ledger version, tool versions (Ollama / LM Studio / …)
+      placeholder: "Windows 11, Node 22, weights-ledger 0.2.0, Ollama 0.x"
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: The relevant report section, or the matching part of --json output
+      render: text
+    validations:
+      required: false

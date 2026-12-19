@@ -1,5 +1,9 @@
 # 📒 weights-ledger
 
+[![npm](https://img.shields.io/npm/v/weights-ledger)](https://www.npmjs.com/package/weights-ledger)
+[![test](https://github.com/zhangyuanyang3217/weights-ledger/actions/workflows/test.yml/badge.svg)](https://github.com/zhangyuanyang3217/weights-ledger/actions/workflows/test.yml)
+[![license](https://img.shields.io/npm/l/weights-ledger)](LICENSE)
+
 **A read-only disk ledger for your local AI models.** It scans Ollama, Hugging Face, LM Studio and ComfyUI model folders and tells you — in plain language — what each model really costs on disk, and **exactly how much deleting it would give back**.
 
 [中文说明](README.zh-CN.md)
@@ -8,10 +12,12 @@ The classic local-LLM disk mystery: `ollama list` says a model is 4.7 GB, you de
 
 - **Exact reclaimable bytes per Ollama model.** Manifests are parsed, every blob's reference count is computed, and each model is split into exclusive bytes (freed by `ollama rm`) vs shared bytes (kept for other models). No double-counting.
 - **Orphan blobs & interrupted downloads.** Leftover blobs no installed model references, plus `-partial` / `.incomplete` files from interrupted pulls, with sizes.
+- **Exact Hugging Face repo accounting.** Each cached repo is priced as a whole (blobs are per-repo copies), orphan blobs no snapshot references are flagged, and every snapshot revision gets its own reclaimable number — blobs shared between revisions only free up with the last one. Stale repos come with a suggested `hf cache rm <repo>`, never executed for you.
+- **Usage by quantization and family.** See how much of your disk is Q4_K_M vs Q8_0, Llama vs Qwen, grouped from model names.
 - **Cross-tool duplicates.** The same GGUF downloaded once by Ollama and again by LM Studio is matched by size + sampled hash (head/middle/tail 64 KiB, so a 40 GB file costs 192 KiB of reads; `--full-hash` verifies byte-for-byte).
 - **Long-unused models.** Flagged by mtime, with the exact `ollama rm …` command and what it would free — as a suggestion, never executed for you.
 - **Read-only, always.** It never deletes, moves, or modifies anything. No network, no telemetry, zero runtime dependencies. It is a ledger, not a cleaner: you decide what goes, it just makes sure the numbers are honest.
-- **Bilingual.** English and Chinese reports (`--lang zh`), auto-detected. `--json` for scripting, meaningful exit codes.
+- **Bilingual, exportable.** English and Chinese reports (`--lang zh`), auto-detected. `--json` for scripting, `--csv` for spreadsheets, `--html` for a self-contained report file, meaningful exit codes.
 
 ## Quick start
 
@@ -29,6 +35,10 @@ npx weights-ledger --ollama-dir /mnt/nas/ollama/models --path ~/models
 
 # JSON for scripts; exit 1 if reclaimable waste is found (CI-friendly)
 npx weights-ledger --json --strict
+
+# spreadsheet / shareable report exports
+npx weights-ledger --csv > ledger.csv
+npx weights-ledger --html > ledger.html
 ```
 
 Exit codes: `0` ok · `1` waste found with `--strict` · `2` could not run.
@@ -65,9 +75,9 @@ Summary
 
 | Tool | Default path | Override |
 | --- | --- | --- |
-| Ollama | `$OLLAMA_MODELS` or `~/.ollama/models` | `--ollama-dir` |
-| Hugging Face | `$HUGGINGFACE_HUB_CACHE`, `$HF_HOME/hub`, or `~/.cache/huggingface/hub` | `--hf-dir` |
-| LM Studio | `~/.lmstudio/models` | `--lmstudio-dir` |
+| Ollama | `$OLLAMA_MODELS`, `~/.ollama/models`, or `%USERPROFILE%\.ollama\models` on Windows | `--ollama-dir` |
+| Hugging Face | `$HF_HUB_CACHE`, `$HF_HOME/hub`, `$XDG_CACHE_HOME/huggingface/hub`, or `~/.cache/huggingface/hub` (`%USERPROFILE%\.cache\huggingface\hub` on Windows) | `--hf-dir` |
+| LM Studio | `~/.lmstudio/models` (`%USERPROFILE%\.lmstudio\models` on Windows), plus the legacy `~/.cache/lm-studio/models` when present | `--lmstudio-dir` |
 | ComfyUI | `~/ComfyUI/models` | `--comfyui-dir` |
 | Anything else | — | `--path [tool=]dir` (repeatable) or positional dirs |
 
@@ -104,7 +114,9 @@ The fixture is a few KB of deterministic fake bytes arranged like the real tools
 
 ## Contributing
 
-Issues and PRs welcome — especially:
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the ground rules (read-only, no
+network, zero dependencies) and [CHANGELOG.md](CHANGELOG.md) for release
+history. Issues and PRs welcome — especially:
 
 - **Real-world layouts**: a tool/path combination we misread (include the directory shape, not your weights).
 - **False positives**: an "orphan" that is actually referenced, or a duplicate match that isn't.

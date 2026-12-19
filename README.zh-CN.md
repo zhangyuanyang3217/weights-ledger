@@ -1,5 +1,9 @@
 # 📒 weights-ledger
 
+[![npm](https://img.shields.io/npm/v/weights-ledger)](https://www.npmjs.com/package/weights-ledger)
+[![test](https://github.com/zhangyuanyang3217/weights-ledger/actions/workflows/test.yml/badge.svg)](https://github.com/zhangyuanyang3217/weights-ledger/actions/workflows/test.yml)
+[![license](https://img.shields.io/npm/l/weights-ledger)](LICENSE)
+
 **本地 AI 模型的只读磁盘账本。** 扫描 Ollama、Hugging Face、LM Studio、ComfyUI 的模型目录，用人话告诉你每个模型在磁盘上到底占多少，以及**删掉它到底能释放多少**。
 
 [English](README.md)
@@ -8,10 +12,12 @@
 
 - **每个 Ollama 模型精确的可释放字节数。** 解析 manifest、计算每个 blob 的引用计数，把每个模型拆成独占字节（`ollama rm` 能释放的）和共享字节（其他模型还要用的），绝不重复计数。
 - **孤儿 blob 与中断下载残留。** 没有任何已装模型引用的残留 blob，加上拉取中断留下的 `-partial` / `.incomplete` 文件，大小一目了然。
+- **Hugging Face 仓库精确账本。** 每个缓存仓库整体定价（blob 是各仓库自己的副本），没有 snapshot 引用的孤儿 blob 会被标出，每个 snapshot 版本还有自己的可释放数字——版本间共享的 blob 要等最后一个引用它的版本删掉才释放。长期未用的仓库会给出建议命令 `hf cache rm <仓库>`，绝不替你执行。
+- **按量化等级和模型家族汇总。** 一眼看清磁盘里 Q4_K_M 占多少、Q8_0 占多少，Llama 和 Qwen 各占多少，按模型名称分组。
 - **跨工具重复下载。** 同一个 GGUF 被 Ollama 拉了一次、又被 LM Studio 下了一次，按大小 + 抽样哈希（头/中/尾各 64 KiB，40 GB 的文件只读 192 KiB；`--full-hash` 可做全文件校验）匹配出来。
 - **长期未用的模型。** 按修改时间提示，并给出确切的 `ollama rm …` 命令和能释放多少——只是建议，绝不替你执行。
 - **永远只读。** 不删除、不移动、不修改任何文件。不联网、无遥测、零运行时依赖。它是账本，不是清理器：删什么由你决定，它只保证数字是诚实的。
-- **中英双语。** `--lang zh` 中文报告，自动识别系统语言。`--json` 供脚本使用，退出码明确。
+- **中英双语，可导出。** `--lang zh` 中文报告，自动识别系统语言。`--json` 供脚本使用，`--csv` 导出电子表格，`--html` 导出自包含报告文件，退出码明确。
 
 ## 快速开始
 
@@ -29,6 +35,10 @@ npx weights-ledger --ollama-dir /mnt/nas/ollama/models --path ~/models
 
 # JSON 输出；发现可回收浪费时退出码为 1（适合 CI）
 npx weights-ledger --json --strict
+
+# 导出电子表格 / 可分享的报告
+npx weights-ledger --csv > ledger.csv
+npx weights-ledger --html > ledger.html
 ```
 
 退出码：`0` 正常 · `1` 加 `--strict` 且发现浪费 · `2` 无法运行。
@@ -65,9 +75,9 @@ Ollama 孤儿 blob（没有任何已装模型引用） — 2.30 GB
 
 | 工具 | 默认路径 | 覆盖方式 |
 | --- | --- | --- |
-| Ollama | `$OLLAMA_MODELS` 或 `~/.ollama/models` | `--ollama-dir` |
-| Hugging Face | `$HUGGINGFACE_HUB_CACHE`、`$HF_HOME/hub` 或 `~/.cache/huggingface/hub` | `--hf-dir` |
-| LM Studio | `~/.lmstudio/models` | `--lmstudio-dir` |
+| Ollama | `$OLLAMA_MODELS`、`~/.ollama/models`，Windows 上为 `%USERPROFILE%\.ollama\models` | `--ollama-dir` |
+| Hugging Face | `$HF_HUB_CACHE`、`$HF_HOME/hub`、`$XDG_CACHE_HOME/huggingface/hub` 或 `~/.cache/huggingface/hub`（Windows 上为 `%USERPROFILE%\.cache\huggingface\hub`） | `--hf-dir` |
+| LM Studio | `~/.lmstudio/models`（Windows 上为 `%USERPROFILE%\.lmstudio\models`），旧版的 `~/.cache/lm-studio/models` 存在时也会一起扫 | `--lmstudio-dir` |
 | ComfyUI | `~/ComfyUI/models` | `--comfyui-dir` |
 | 其他任意目录 | — | `--path [工具=]目录`（可重复）或位置参数 |
 
@@ -104,7 +114,8 @@ fixture 只有几 KB 确定性生成的假字节，按真实工具的目录结�
 
 ## 参与贡献
 
-欢迎 issue 和 PR，尤其是：
+基本原则（只读、不联网、零依赖）见 [CONTRIBUTING.md](CONTRIBUTING.md)，版本历史见
+[CHANGELOG.md](CHANGELOG.md)。欢迎 issue 和 PR，尤其是：
 
 - **真实目录结构**：我们读错的工具/路径组合（贴目录形状即可，不用贴权重）。
 - **误报**：被标成孤儿但其实有引用的 blob，或匹配错的重复。

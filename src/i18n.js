@@ -37,6 +37,8 @@ Options:
   --full-hash             Hash whole files for duplicates (default: 3x64KiB samples)
   --top <n>               Max rows per section (default: 15)
   --json                  Machine-readable JSON output
+  --csv                   CSV ledger export (tools, models, repos, waste)
+  --html                  Self-contained HTML report (save and open in a browser)
   --lang <en|zh>          Report language (default: system language)
   --strict                Exit 1 when reclaimable waste is found
   --no-color              Disable colored output
@@ -60,6 +62,19 @@ Exit codes: 0 ok · 1 waste found with --strict · 2 could not run`,
     ollamaMissing: "⚠ {name}: {count} layer blob(s) missing on disk — the model is broken, re-pull it.",
     staleTag: "untouched {days}+ days",
     suggestRemove: "If you no longer use it: {command}  (frees {size})",
+    sectionHf: "Hugging Face repos — what deleting each one really gives back",
+    hfLine:
+      "{name}  total {total} · deleting frees {reclaimable} · {revisions} revision(s)",
+    hfRevisionLine:
+      "revision {revision}: dropping it frees {reclaimable} · shared with other revisions {shared}",
+    hfOrphanLine: "orphan blobs no snapshot references: {size}",
+    hfNote:
+      "Blobs are per-repo copies, so removing a repo frees its whole folder. Blobs shared between revisions of the same repo are only freed when the last revision referencing them goes.",
+    sectionByQuant: "Usage by quantization",
+    sectionByFamily: "Usage by model family",
+    summaryRow: "{name}: {size} · {count} item(s)",
+    summaryNote:
+      "Grouped by name heuristics; Ollama models count their full total, so layers shared between models appear under each. Unknown/other means the name carried no recognizable tag.",
     sectionOrphans: "Orphan Ollama blobs (no installed model references them)",
     orphanNote:
       "These are leftovers, usually from removed models or interrupted pulls. Ollama has no built-in prune; after double-checking no pull is running, these files can be removed manually.",
@@ -75,7 +90,7 @@ Exit codes: 0 ok · 1 waste found with --strict · 2 could not run`,
     sectionSummary: "Summary",
     summaryTotal: "Total model disk usage: {size}",
     summaryReclaimable:
-      "Provably reclaimable (orphans + partials + duplicate copies): {size}",
+      "Provably reclaimable (orphans + HF orphan blobs + partials + duplicate copies): {size}",
     summaryStaleOllama:
       "Plus {size} if you remove the long-unused Ollama models listed above.",
     summaryClean: "No orphans, partials, or duplicate copies found. Your ledger is clean.",
@@ -105,6 +120,8 @@ Exit codes: 0 ok · 1 waste found with --strict · 2 could not run`,
   --full-hash             重复检测时全文件哈希（默认：头/中/尾各 64KiB 抽样）
   --top <n>               每节最多显示行数（默认：15）
   --json                  输出机器可读的 JSON
+  --csv                   导出 CSV 账本（工具、模型、仓库、浪费项）
+  --html                  导出自包含 HTML 报告（存下来用浏览器打开）
   --lang <en|zh>          报告语言（默认：跟随系统）
   --strict                发现可回收浪费时以退出码 1 结束
   --no-color              关闭彩色输出
@@ -128,6 +145,19 @@ Exit codes: 0 ok · 1 waste found with --strict · 2 could not run`,
     ollamaMissing: "⚠ {name}：有 {count} 个层文件在磁盘上缺失——模型已损坏，需要重新拉取。",
     staleTag: "{days} 天以上没动过",
     suggestRemove: "如果不用了可以执行：{command}（释放 {size}）",
+    sectionHf: "Hugging Face 仓库 — 删掉每个到底能释放多少",
+    hfLine:
+      "{name}  总大小 {total} · 删掉释放 {reclaimable} · {revisions} 个版本",
+    hfRevisionLine:
+      "版本 {revision}：删掉释放 {reclaimable} · 与其他版本共享 {shared}",
+    hfOrphanLine: "没有任何 snapshot 引用的孤儿 blob：{size}",
+    hfNote:
+      "blob 是每个仓库各自的副本，删仓库能释放整个文件夹。同一仓库多个版本共享的 blob，要等最后一个引用它的版本删掉才会释放。",
+    sectionByQuant: "按量化等级汇总",
+    sectionByFamily: "按模型家族汇总",
+    summaryRow: "{name}：{size} · {count} 项",
+    summaryNote:
+      "按名称启发式分组；Ollama 模型按总大小计，模型间共享的层会在每个模型下都出现。unknown/other 表示名称里没有可识别的标签。",
     sectionOrphans: "Ollama 孤儿 blob（没有任何已装模型引用）",
     orphanNote:
       "通常是删模型或中断拉取留下的残留。Ollama 没有内置清理命令；确认没有正在进行的拉取后，可以手动删除这些文件。",
@@ -141,7 +171,7 @@ Exit codes: 0 ok · 1 waste found with --strict · 2 could not run`,
     staleNote: "{days} 天以上没动过（按文件修改时间判断，只是提示，不等于确定没在用）。",
     sectionSummary: "汇总",
     summaryTotal: "模型总占用：{size}",
-    summaryReclaimable: "确定可回收（孤儿 + partial + 重复副本）：{size}",
+    summaryReclaimable: "确定可回收（孤儿 + HF 孤儿 blob + partial + 重复副本）：{size}",
     summaryStaleOllama: "另外，删掉上面长期未用的 Ollama 模型还能再释放 {size}。",
     summaryClean: "没有发现孤儿、partial 或重复副本，账本很干净。",
     moreRows: "… 还有 {count} 条（用 --top 显示更多）",

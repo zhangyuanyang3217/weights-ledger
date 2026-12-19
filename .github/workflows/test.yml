@@ -1,0 +1,31 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        node: [18, 20, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm test
+      - name: CLI smoke test on the demo fixture
+        shell: bash
+        run: |
+          node examples/make-fixture.js examples/demo
+          node bin/weights-ledger.js \
+            --ollama-dir examples/demo/ollama/models \
+            --lmstudio-dir examples/demo/lmstudio/models \
+            --hf-dir examples/demo/huggingface/hub \
+            --only ollama,lmstudio,huggingface --min-duplicate-mb 0
+          node bin/weights-ledger.js --version

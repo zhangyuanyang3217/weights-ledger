@@ -1,0 +1,27 @@
+name: Feature request
+description: A new tool to scan, a new check, or a better report
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What disk question can't you answer today?
+      description: The concrete situation — which tool, which folder, what decision you are trying to make.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: >-
+        What should the ledger show? Remember the ground rules: read-only,
+        no network, suggested commands are never executed.
+    validations:
+      required: false
+  - type: input
+    id: tool
+    attributes:
+      label: Tool / platform involved
+      placeholder: "e.g. Jan, GPT4All, Windows paths, …"
+    validations:
+      required: false

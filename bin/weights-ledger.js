@@ -4,32 +4,21 @@
 
 import os from "node:os";
 import path from "node:path";
+import { readFileSync } from "node:fs";
 import { scan, hasFindings } from "../src/scan.js";
-import { renderText, renderJson } from "../src/report.js";
+import { renderText, renderJson, renderCsv, renderHtml } from "../src/report.js";
 import { messages, pickLang, format } from "../src/i18n.js";
+import { defaultRoots } from "../src/paths.js";
 
-const VERSION = "0.1.0";
-const home = os.homedir();
-
-function defaultRoots() {
-  const hfHome = process.env.HF_HOME || path.join(home, ".cache", "huggingface");
-  return [
-    {
-      tool: "ollama",
-      dir: process.env.OLLAMA_MODELS || path.join(home, ".ollama", "models"),
-    },
-    {
-      tool: "huggingface",
-      dir: process.env.HUGGINGFACE_HUB_CACHE || path.join(hfHome, "hub"),
-    },
-    { tool: "lmstudio", dir: path.join(home, ".lmstudio", "models") },
-    { tool: "comfyui", dir: path.join(home, "ComfyUI", "models") },
-  ];
-}
+const VERSION = JSON.parse(
+  readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+).version;
 
 function parseArgs(argv) {
   const opts = {
     json: false,
+    csv: false,
+    html: false,
     lang: null,
     strict: false,
     color: true,
@@ -52,6 +41,8 @@ function parseArgs(argv) {
     const arg = argv[i];
     switch (arg) {
       case "--json": opts.json = true; break;
+      case "--csv": opts.csv = true; break;
+      case "--html": opts.html = true; break;
       case "--lang": opts.lang = needValue(arg, i); i++; break;
       case "--ollama-dir": opts.overrides.ollama = needValue(arg, i); i++; break;
       case "--hf-dir": opts.overrides.huggingface = needValue(arg, i); i++; break;
@@ -98,10 +89,23 @@ function parseArgs(argv) {
 }
 
 function buildRoots(opts) {
-  let roots = defaultRoots().map((root) => ({
-    tool: root.tool,
-    dir: path.resolve(opts.overrides[root.tool] || root.dir),
-  }));
+  // An explicit --<tool>-dir replaces every default root for that tool
+  // (including the legacy LM Studio location) with the one given.
+  let roots = [];
+  const overridden = new Set();
+  for (const root of defaultRoots({
+    platform: process.platform,
+    env: process.env,
+    homedir: os.homedir(),
+  })) {
+    if (opts.overrides[root.tool]) {
+      if (overridden.has(root.tool)) continue;
+      overridden.add(root.tool);
+      roots.push({ tool: root.tool, dir: path.resolve(opts.overrides[root.tool]) });
+    } else {
+      roots.push({ tool: root.tool, dir: path.resolve(root.dir) });
+    }
+  }
   for (const extra of opts.extraPaths) {
     const eq = extra.indexOf("=");
     if (eq > 0 && !extra.slice(0, eq).includes(path.sep)) {
@@ -144,8 +148,17 @@ if (!result.tools.some((tool) => tool.exists)) {
   process.exit(2);
 }
 
+const formats = [opts.json, opts.csv, opts.html].filter(Boolean).length;
+if (formats > 1) {
+  console.error("Choose only one of --json, --csv, --html");
+  process.exit(2);
+}
 if (opts.json) {
   console.log(renderJson(result));
+} else if (opts.csv) {
+  process.stdout.write(renderCsv(result));
+} else if (opts.html) {
+  process.stdout.write(renderHtml(result, lang));
 } else {
   const color = opts.color && process.stdout.isTTY && !process.env.NO_COLOR;
   console.log(renderText(result, lang, { color, top: opts.top }));

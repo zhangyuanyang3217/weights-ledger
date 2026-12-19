@@ -14,7 +14,7 @@
 // Usage: node examples/make-fixture.js [target-dir]   (default: examples/demo)
 
 import { createHash } from "node:crypto";
-import { mkdir, utimes, writeFile } from "node:fs/promises";
+import { mkdir, symlink, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -115,6 +115,36 @@ export async function makeFixture(baseDir) {
     path.join(hfBlobs, `${digestOf(fakeBytes("hf-partial", 10))}.incomplete`),
     fakeBytes("hf-partial", 1536),
   );
+  // A blob referenced by two snapshot revisions (shared within the repo),
+  // plus an orphan blob no snapshot references.
+  const hfBlob = fakeBytes("hf-blob", 4096);
+  const hfBlobName = digestOf(hfBlob);
+  await writeFile(path.join(hfBlobs, hfBlobName), hfBlob);
+  await writeFile(
+    path.join(hfBlobs, digestOf(fakeBytes("hf-orphan", 10))),
+    fakeBytes("hf-orphan", 2048),
+  );
+  const hfSnapshot2 = path.join(
+    baseDir, "huggingface", "hub", "models--demo--tiny", "snapshots", "def456",
+  );
+  await mkdir(hfSnapshot2, { recursive: true });
+  for (const snap of [hfSnapshot, hfSnapshot2]) {
+    try {
+      await symlink(
+        path.join("..", "..", "blobs", hfBlobName),
+        path.join(snap, "model-q8_0.gguf"),
+      );
+    } catch {
+      // No symlink permission (e.g. Windows without Developer Mode):
+      // fall back to a plain copy, like HF itself does there.
+      await writeFile(path.join(snap, "model-q8_0.gguf"), hfBlob);
+    }
+  }
+  const hfRefs = path.join(
+    baseDir, "huggingface", "hub", "models--demo--tiny", "refs",
+  );
+  await mkdir(hfRefs, { recursive: true });
+  await writeFile(path.join(hfRefs, "main"), "abc123");
 
   return {
     baseDir,
@@ -129,6 +159,9 @@ export async function makeFixture(baseDir) {
       orphan: orphan.length,
       partial: partial.length,
       hfPartial: 1536,
+      hfModel: 5120,
+      hfBlob: 4096,
+      hfOrphan: 2048,
     },
   };
 }

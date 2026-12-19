@@ -8,8 +8,11 @@ import { test, before, after } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { makeFixture } from "../examples/make-fixture.js";
-import { scan, formatBytes, isPartialName } from "../src/scan.js";
-import { renderText, renderJson } from "../src/report.js";
+import {
+  scan, formatBytes, isPartialName, classifyModelName,
+} from "../src/scan.js";
+import { defaultRoots } from "../src/paths.js";
+import { renderText, renderJson, renderCsv, renderHtml } from "../src/report.js";
 
 const execFileAsync = promisify(execFile);
 const projectRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -84,9 +87,10 @@ test("stale Ollama model is flagged with its reclaimable bytes", () => {
   assert.equal(llama.stale, false);
 });
 
-test("reclaimable total = orphans + partials + duplicate waste", () => {
+test("reclaimable total = orphans + HF orphans + partials + duplicate waste", () => {
   const expected =
     fixture.sizes.orphan +
+    fixture.sizes.hfOrphan +
     fixture.sizes.partial +
     fixture.sizes.hfPartial +
     fixture.sizes.llama;
@@ -160,4 +164,126 @@ test("CLI exits 0 normally, 1 with --strict when waste exists, 2 on bad usage", 
   const json = await execFileAsync("node", [bin, ...args, "--json"]);
   const parsed = JSON.parse(json.stdout);
   assert.equal(parsed.ollama.models.length, 2);
+});
+
+test("HF repo accounting: total, orphan blobs, per-revision reclaimable", () => {
+  const repo = result.huggingface.repos.find((r) => r.repoId === "demo/tiny");
+  assert.ok(repo);
+  const { hfModel, hfBlob, hfOrphan, hfPartial } = fixture.sizes;
+  // On disk: snapshot copy + shared blob + orphan + partial + refs/main (6 B).
+  assert.equal(repo.totalBytes, hfModel + hfBlob + hfOrphan + hfPartial + 6);
+  assert.equal(repo.reclaimableBytes, repo.totalBytes);
+  assert.equal(repo.orphanBytes, hfOrphan);
+  assert.equal(repo.partialBytes, hfPartial);
+  assert.equal(repo.suggestedCommand, "hf cache rm demo/tiny");
+  assert.equal(result.totals.hfOrphanBytes, hfOrphan);
+  // The blob is shared by both revisions: dropping one revision frees
+  // only its own real files, not the shared blob.
+  const abc = repo.revisions.find((r) => r.revision === "abc123");
+  const def = repo.revisions.find((r) => r.revision === "def456");
+  assert.equal(abc.sharedBytes, hfBlob);
+  assert.equal(def.sharedBytes, hfBlob);
+  assert.equal(abc.reclaimableBytes, hfModel);
+  assert.equal(def.reclaimableBytes, 0);
+});
+
+test("Windows default paths use USERPROFILE and win32 separators", () => {
+  const roots = defaultRoots({
+    platform: "win32",
+    env: { USERPROFILE: "C:\\Users\\demo" },
+    homedir: "C:\\Users\\demo",
+  });
+  const byTool = (tool) => roots.filter((r) => r.tool === tool).map((r) => r.dir);
+  assert.deepEqual(byTool("ollama"), ["C:\\Users\\demo\\.ollama\\models"]);
+  assert.deepEqual(byTool("huggingface"), [
+    "C:\\Users\\demo\\.cache\\huggingface\\hub",
+  ]);
+  assert.deepEqual(byTool("lmstudio"), [
+    "C:\\Users\\demo\\.lmstudio\\models",
+    "C:\\Users\\demo\\.cache\\lm-studio\\models",
+  ]);
+  // Env overrides win on Windows too.
+  const overridden = defaultRoots({
+    platform: "win32",
+    env: {
+      USERPROFILE: "C:\\Users\\demo",
+      OLLAMA_MODELS: "D:\\ai\\ollama",
+      HF_HUB_CACHE: "D:\\ai\\hf-hub",
+    },
+    homedir: "C:\\Users\\demo",
+  });
+  assert.equal(overridden.find((r) => r.tool === "ollama").dir, "D:\\ai\\ollama");
+  assert.equal(
+    overridden.find((r) => r.tool === "huggingface").dir,
+    "D:\\ai\\hf-hub",
+  );
+});
+
+test("POSIX defaults honor XDG_CACHE_HOME for the HF cache", () => {
+  const roots = defaultRoots({
+    platform: "linux",
+    env: { XDG_CACHE_HOME: "/home/demo/.xdg-cache" },
+    homedir: "/home/demo",
+  });
+  assert.equal(
+    roots.find((r) => r.tool === "huggingface").dir,
+    "/home/demo/.xdg-cache/huggingface/hub",
+  );
+  assert.equal(
+    roots.find((r) => r.tool === "ollama").dir,
+    "/home/demo/.ollama/models",
+  );
+});
+
+test("quant and family classification from names", () => {
+  assert.deepEqual(classifyModelName("llama-3.1-8b-instruct-q4_k_m.gguf"), {
+    quant: "Q4_K_M",
+    family: "Llama",
+  });
+  assert.deepEqual(classifyModelName("Qwen2.5-14B-IQ4_XS.gguf"), {
+    quant: "IQ4_XS",
+    family: "Qwen",
+  });
+  assert.deepEqual(classifyModelName("model.safetensors"), {
+    quant: "unknown",
+    family: "other",
+  });
+  const q4 = result.summary.byQuant.find((r) => r.name === "Q4");
+  assert.equal(q4.bytes, fixture.sizes.llama);
+  const llama = result.summary.byFamily.find((r) => r.name === "Llama");
+  assert.ok(llama.bytes >= fixture.sizes.llama);
+});
+
+test("CSV and HTML exports carry the ledger numbers", () => {
+  const csv = renderCsv(result);
+  assert.match(csv, /^section,name,tool,total_bytes/m);
+  assert.match(csv, /ollama_model,llama-demo:latest,ollama,/);
+  assert.match(csv, /hf_repo,demo\/tiny,huggingface,/);
+  assert.match(csv, /hf_orphan_blob,/);
+  assert.match(csv, /by_quant,Q4,,8192/);
+  const html = renderHtml(result, "zh");
+  assert.match(html, /<!DOCTYPE html>/);
+  assert.match(html, /demo\/tiny/);
+  assert.match(html, /按量化等级汇总/);
+  assert.doesNotMatch(html, /<script/);
+});
+
+test("CLI --csv/--html work and format flags conflict cleanly", async () => {
+  const bin = path.join(projectRoot, "bin", "weights-ledger.js");
+  const args = [
+    "--ollama-dir", fixture.ollamaDir,
+    "--hf-dir", fixture.hfDir,
+    "--only", "ollama,huggingface",
+    "--min-duplicate-mb", "0",
+  ];
+  const csv = await execFileAsync("node", [bin, ...args, "--csv"]);
+  assert.match(csv.stdout, /hf_repo,demo\/tiny/);
+  const html = await execFileAsync("node", [bin, ...args, "--html", "--lang", "en"]);
+  assert.match(html.stdout, /Hugging Face repos/);
+  await assert.rejects(
+    execFileAsync("node", [bin, ...args, "--csv", "--json"]),
+    (err) => err.code === 2,
+  );
+  const version = await execFileAsync("node", [bin, "--version"]);
+  assert.match(version.stdout.trim(), /^\d+\.\d+\.\d+$/);
 });

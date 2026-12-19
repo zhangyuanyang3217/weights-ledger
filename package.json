@@ -15,7 +15,9 @@
     "examples",
     "README.md",
     "README.zh-CN.md",
-    "LICENSE"
+    "LICENSE",
+    "CHANGELOG.md",
+    "CONTRIBUTING.md"
   ],
   "keywords": [
     "ollama",
@@ -36,7 +38,7 @@
     "test": "node --test"
   },
   "type": "module",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/zhangyuanyang3217/weights-ledger.git"
